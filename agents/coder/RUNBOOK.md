@@ -74,6 +74,77 @@ Writes `papers.csv`, `transitions.csv`, `nodes.csv`, `tree.csv`, and `summary.md
 - **Human check**: one human coding of at least four papers per corpus, with Cohen's kappa on entry state and outcome, before any count is cited.
 - **Drift**: rerun the eight success papers under every new codebook version and compare.
 
+## 7. Open models on a local GPU machine
+
+Codes the same papers with open-weight models (Gemma, Kimi, OLMo 3, ...) served locally, for comparison with the Claude codings. `tools/code_papers_open.py` sends the same system prompt (codebook, schema, review addendum) and the same instruction as `tools/code_papers.py`, at temperature 0, to any OpenAI-compatible endpoint, and validates each reply with `tools/check_coding.py`. Local inference also keeps subscription full texts off third-party services (see the licence check in section 0).
+
+**What git carries and what it does not.** Both repositories on branch `framework-v0.5` carry the code, codebook, schemas, manifests, handoff packages (`private/data/roadmap/handoff/`), review discussion texts and the Claude codings. Full texts are gitignored (`*.pdf`, `private/data/roadmap/pdfs/`) and go by rsync, listed by `tools/roadmap/g39_gpu_bundle.py`:
+
+| List (under `private/data/roadmap/gpu_bundle/`) | Contents | Destination |
+|:--|:--|:--|
+| `files.txt` | `pdfs/` (PDFs, publisher XML, `<key>.xml.txt`, `.pdftotext/` cache) and every review PDF (referee reports, author responses, Nature peer review files) | same paths under `private/` |
+| `external.txt` | papers the queue records by absolute path (Dropbox `ARTICLES/METASCIENCE/`, `private/pdfs/`) | `private/external/<name>`; `code_papers.queue_file` falls back there when the recorded path does not exist |
+| `SHA256SUMS` | checksum of every file in both lists | |
+| `coverage.json` | per paper: PDF, XML, `.xml.txt`, pdftotext cache | |
+
+Full bundle on December 17, 2026: 5,598 files, 17.3 GB. Never copied: `keys.env`, `raw/` (API cache), `app/packets/` (human coders' copies).
+
+**Use `--pdf-text` on every run.** Publisher XML exists for only part of each set; without the flag the rest is skipped. Papers exported on December 17, 2026 (`code_papers_open.py export`, no model called):
+
+| Manifest | XML text only | with `--pdf-text` |
+|:--|--:|--:|
+| `derived/calc1/manifest.jsonl` (434 papers) | 188 | 431 |
+| `derived/r2calc/manifest.jsonl` (205 papers) | 132 | 203 |
+
+**Steps**
+
+1. On this machine, refresh the lists after any new download: `python3 tools/roadmap/g39_gpu_bundle.py`, then commit and push `private/data/roadmap/gpu_bundle/`.
+2. On the GPU machine, clone both repositories and check out the branch:
+   ```bash
+   git clone git@github.com:Denolle-Lab/metascience-and-AI.git && cd metascience-and-AI
+   git checkout framework-v0.5
+   git clone git@github.com:Denolle-Lab/metascience-private.git private && git -C private checkout framework-v0.5
+   ```
+3. From this machine, copy the full texts (`HOST` is the GPU machine; the clone sits in its home folder):
+   ```bash
+   cd ~/GitHub/metascience-and-AI
+   rsync -av --files-from=private/data/roadmap/gpu_bundle/files.txt private/ HOST:metascience-and-AI/private/
+   rsync -av --no-relative --files-from=private/data/roadmap/gpu_bundle/external.txt / HOST:metascience-and-AI/private/external/
+   ```
+4. On the GPU machine, check the copy; no output means every file matches:
+   ```bash
+   cd metascience-and-AI/private && shasum -a 256 -c data/roadmap/gpu_bundle/SHA256SUMS | grep -v ': OK$'; cd ..
+   ```
+5. Install the dependencies. `pdftotext` is required for `--pdf-text` (it runs at coding time; the cache is not read). The `anthropic` package is not needed. `jsonschema` is needed only to run `g11_human_agreement.py`.
+   ```bash
+   sudo apt-get install poppler-utils      # pdftotext
+   pip install vllm
+   ```
+6. Serve a model and point the coder at it:
+   ```bash
+   vllm serve <model> --max-model-len 131072      # one model at a time; size --tensor-parallel-size to the GPUs
+   export OPEN_LLM_BASE_URL=http://localhost:8000/v1 OPEN_LLM_MODEL=<model>
+   ```
+   Papers longer than `--max-chars` (default 200,000 characters, about 74,000 tokens at 2.7 characters per token) are skipped and listed, so the context length must hold that plus the system prompt and up to `--max-tokens` (default 32,000) of output.
+7. Pilot on ten papers, read the codings, then run the set:
+   ```bash
+   python tools/code_papers_open.py run --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --tag gemma-calc1 --limit 10
+   python tools/code_papers_open.py status --tag gemma-calc1
+   python tools/code_papers_open.py run --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --tag gemma-calc1 --workers 8
+   ```
+   Add `--review-dir private/data/roadmap/review` to code review sequences and disclosures as well. Codings go to `private/analysis/codings/open/<tag>/<key>.json`; `run.json` beside them records the model, endpoint, prompt sha256, the sha256 of each input text, its source (`xml` or `pdftotext`), tokens and seconds.
+8. Compare with Claude, with two Claude runs on the same papers as the noise floor:
+   ```bash
+   python tools/roadmap/g38_model_agreement.py --name calc1 \
+       claude=private/analysis/codings/api/calc1 \
+       gemma=private/analysis/codings/open/gemma-calc1 olmo=private/analysis/codings/open/olmo-calc1 \
+       --floor p1=private/analysis/codings/api/fmt-P1 p2=private/analysis/codings/api/fmt-P2
+   ```
+   The output is `private/data/roadmap/derived/model_agreement/calc1.json`, with the same measures as the human agreement (`g11`), so model-model, model-human and human-human numbers line up. Invalid codings are listed and left out.
+9. Commit and push `private/analysis/codings/open/` and `derived/model_agreement/` from the GPU machine; full texts stay out of git.
+
+The Claude codings were read from page images as well as text when the PDF was sent, and the open models read text only. The format test found XML-only and PDF Claude codings agree within noise (`derived/format_test`). The `source` field in `run.json` lets agreement be split by text source.
+
 ## Cost and time (measured on the format test, October 25, 2026)
 
 | Item | Assumption | Per paper | 1,000 papers |
@@ -89,5 +160,6 @@ Long Methods sections or supplements can double the input. Batches finish within
 
 | Date | Change |
 |:--|:--|
+| 2026-12-17 | Section 7: open models on a local GPU machine (rsync bundle from g39, `--pdf-text`, comparison with g38) |
 | 2026-10-25 | Measured cost from the format test replaces the estimate; the batch coder now puts the schema in the prompt (constrained decoding refused the schema as too large) |
 | 2026-10-21 | First runbook: corpus builder, manifest queueing, Files API batches with state and retries, aggregation, pilot gates |
