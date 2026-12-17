@@ -71,9 +71,12 @@ from __future__ import annotations
 import argparse, fcntl, hashlib, json, os, sys, time
 from pathlib import Path
 
-import anthropic
-from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
-from anthropic.types.messages.batch_create_params import Request
+try:  # only the Claude commands call the API; tools/code_papers_open.py and analysis scripts import this file without it
+    import anthropic
+    from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
+    from anthropic.types.messages.batch_create_params import Request
+except ImportError:
+    anthropic = MessageCreateParamsNonStreaming = Request = None
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -129,7 +132,9 @@ def queue_file(f) -> Path:
     """A 'file' value of the fetch queue ('private/...', relative to the repository) resolved against PRIVATE."""
     f = Path(f)
     if f.is_absolute():
-        return f
+        # papers kept outside the repository (Dropbox, private/pdfs/) travel to another machine under private/external/
+        # (tools/roadmap/g39_gpu_bundle.py); the recorded path still wins where it exists
+        return f if f.exists() or not (PRIVATE / 'external' / f.name).exists() else PRIVATE / 'external' / f.name
     return PRIVATE.joinpath(*f.parts[1:]) if f.parts and f.parts[0] == 'private' else ROOT / f
 STATE = BASE / 'state.json'
 READINESS_DIR = ROOT / 'tools' / 'ai_readiness'

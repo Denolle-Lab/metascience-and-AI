@@ -27,7 +27,6 @@ from common import DATA, DERIVED, ROOT, decision, log, read_json, rel, write_jso
 
 sys.path.insert(0, str(ROOT / 'tools'))
 from check_coding import agree  # noqa: E402
-import jsonschema  # noqa: E402
 
 NODES = list('NEOIQHSDFCVXKPR')
 
@@ -106,6 +105,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument('--from', dest='src')
     a = ap.parse_args()
+    import jsonschema  # only main() validates; importing g11 for its alpha functions does not need it
     col = collect(Path(a.src) if a.src else None)
     cs = json.loads((ROOT / 'agents/coder/coding.schema.json').read_text())
     rs = json.loads((ROOT / 'agents/coder/ratings.schema.json').read_text())
