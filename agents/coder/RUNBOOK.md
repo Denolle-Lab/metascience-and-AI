@@ -115,15 +115,18 @@ Full bundle on December 17, 2026: 5,598 files, 17.3 GB. Never copied: `keys.env`
    ```bash
    cd metascience-and-AI/private && shasum -a 256 -c data/roadmap/gpu_bundle/SHA256SUMS | grep -v ': OK$'; cd ..
    ```
-5. Install the dependencies. `pdftotext` is required for `--pdf-text` (it runs at coding time; the cache is not read). The `anthropic` package is not needed. `jsonschema` is needed only to run `g11_human_agreement.py`.
+5. Install the environment with pixi (no sudo, no conda; `pixi.toml` and `pixi.lock` at the repository root pin python 3.12, poppler for `pdftotext`, jsonschema, anthropic, and in the `gpu` environment vLLM 0.35.0 with torch 2.14.0 for CUDA 12):
    ```bash
-   sudo apt-get install poppler-utils      # pdftotext
-   pip install vllm
+   curl -fsSL https://pixi.sh/install.sh | bash && exec $SHELL      # once per machine
+   cd ~/metascience-and-AI && pixi install -e gpu                    # about 10 GB under .pixi/, next to the clone
+   pixi run -e gpu python -c "import vllm, torch; print(vllm.__version__, torch.cuda.is_available(), torch.cuda.device_count())"
    ```
+   Clone onto a disk with room, or set `PIXI_CACHE_DIR` to one, if the home quota is small. Run every command below as `pixi run -e gpu <command>`, or open a shell in the environment with `pixi shell -e gpu`.
 6. Serve a model and point the coder at it:
    ```bash
-   vllm serve <model> --max-model-len 131072      # one model at a time; size --tensor-parallel-size to the GPUs
-   export OPEN_LLM_BASE_URL=http://localhost:8000/v1 OPEN_LLM_MODEL=<model>
+   export OPEN_LLM_MODEL=<model> OPEN_LLM_BASE_URL=http://localhost:8000/v1
+   pixi run -e gpu serve        # vllm serve $OPEN_LLM_MODEL --max-model-len 131072; in tmux; add --tensor-parallel-size for several GPUs
+   pixi run -e gpu code-smoke   # 3 papers of calc1, tag smoke; then pixi run compare-smoke
    ```
    Papers longer than `--max-chars` (default 200,000 characters, about 74,000 tokens at 2.7 characters per token) are skipped and listed, so the context length must hold that plus the system prompt and up to `--max-tokens` (default 32,000) of output.
 7. Pilot on ten papers, read the codings, then run the set:
@@ -160,6 +163,7 @@ Long Methods sections or supplements can double the input. Batches finish within
 
 | Date | Change |
 |:--|:--|
+| 2026-12-18 | Section 7, steps 5 and 6: pixi environments (`pixi.toml`, `pixi.lock`) replace pip and venv |
 | 2026-12-17 | Section 7: open models on a local GPU machine (rsync bundle from g39, `--pdf-text`, comparison with g38) |
 | 2026-10-25 | Measured cost from the format test replaces the estimate; the batch coder now puts the schema in the prompt (constrained decoding refused the schema as too large) |
 | 2026-10-21 | First runbook: corpus builder, manifest queueing, Files API batches with state and retries, aggregation, pilot gates |
