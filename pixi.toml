@@ -1,0 +1,50 @@
+# Environments for the coding pipeline (agents/coder/RUNBOOK.md).
+#   default  Mac and analysis: python, pdftotext (poppler), jsonschema (g11), anthropic (Claude coder)
+#   gpu      siletzia (linux-64): default plus vLLM, to serve open models for tools/code_papers_open.py
+# pixi.lock pins every package in both; commit it with any change here.
+#
+#   pixi install                 default environment
+#   pixi install -e gpu          on the GPU machine
+#   pixi run -e gpu serve        start vLLM on $OPEN_LLM_MODEL (port 8000)
+#   pixi run -e gpu code-smoke   3 papers of calc1, tag smoke
+#   pixi run compare-smoke       g38 on the smoke tag against the Claude calc1 codings
+
+[workspace]
+name = "metascience-and-AI"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+
+[dependencies]
+python = "3.12.*"
+poppler = "*"
+jsonschema = "*"
+
+[pypi-dependencies]
+anthropic = "*"
+
+[feature.gpu]
+platforms = ["linux-64"]
+# deprecated table, but the platform-entry form is refused for features in pixi 0.76; locks and installs as is
+system-requirements = { cuda = "12" }
+
+[feature.gpu.pypi-dependencies]
+vllm = "*"
+
+[environments]
+gpu = { features = ["gpu"], solve-group = "gpu" }
+
+[tasks]
+# full texts listed for rsync to the GPU machine (tools/roadmap/g39_gpu_bundle.py)
+bundle = "python tools/roadmap/g39_gpu_bundle.py"
+# copy check on the receiving side; prints the number of mismatches (expect 0)
+check-copy = { cmd = "sha256sum -c data/roadmap/gpu_bundle/SHA256SUMS 2>/dev/null | grep -vc ': OK$' || true", cwd = "private" }
+# prompts built without a model: calc1 431 exported, r2calc 203 (December 17, 2026)
+export-test = """
+python tools/code_papers_open.py export --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --out /tmp/x-calc1 &&
+python tools/code_papers_open.py export --pdf-text --manifest private/data/roadmap/derived/r2calc/manifest.jsonl --out /tmp/x-r2calc
+"""
+compare-smoke = "python tools/roadmap/g38_model_agreement.py --name smoke claude=private/analysis/codings/api/calc1 smoke=private/analysis/codings/open/smoke"
+
+[feature.gpu.tasks]
+serve = "vllm serve $OPEN_LLM_MODEL --max-model-len 131072"
+code-smoke = "python tools/code_papers_open.py run --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --tag smoke --limit 3"
