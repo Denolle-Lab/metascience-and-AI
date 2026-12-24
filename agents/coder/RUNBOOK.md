@@ -148,6 +148,53 @@ Full bundle on December 17, 2026: 5,598 files, 17.3 GB. Never copied: `keys.env`
 
 The Claude codings were read from page images as well as text when the PDF was sent, and the open models read text only. The format test found XML-only and PDF Claude codings agree within noise (`derived/format_test`). The `source` field in `run.json` lets agreement be split by text source.
 
+### 7a. siletzia: what is set up (December 19, 2026)
+
+4 × A100 80GB, vLLM 0.35.0 in the pixi `gpu` environment. Ampere has no native FP8 or NVFP4, so the presets are bf16 (gpt-oss: MXFP4).
+
+| Where | What |
+|:--|:--|
+| `/fd1/paper_data` | full texts, laid out as the private root (`data/roadmap/pdfs/…`, `data/roadmap/review/…`, `external/…`): rsync to `HOST:/fd1/paper_data/` instead of `HOST:metascience-and-AI/private/` in step 3, then `pixi run link-papers` links them into `private/` file by file and checks every sha256 (rerun after each copy; files it cannot find go to `/fd1/paper_data/missing.txt`; it also finds files by name if the layout differs) |
+| `/fd3/hf_cache` | model weights (`HF_HOME`; `/fd1` has too little room) |
+| `~/.config/metascience/keys.env` | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `HF_TOKEN` (mode 600, outside the repositories) |
+| `~/.pixi/bin/codex` | OpenAI Codex CLI 0.177.4 (`pixi global install codex`); `codex login` once |
+
+**Open models** (`tools/open_models.json`, updated December 20, 2026; `pixi run -e gpu models` lists them). The same builds as Repère's size sweep (`~/repere/config/models/open_models.yaml`): same names, pinned revisions, thinking off. Served offline at the pinned revision, context 65,536 tokens (98% of the 581 handoff papers fit with an 8,192-token answer; 571 are sent), temperature 0.
+
+| Group | Family | Sizes (names) | GPUs each |
+|:--|:--|:--|:--|
+| sweep (thinking off) | Qwen | `qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-27b`, `qwen3.6-27b` | 1 |
+| sweep | Gemma 4 | `gemma4-e4b`, `gemma4-12b`, `gemma4-31b` | 1 |
+| sweep | OLMo 3 (no thinking mode) | `olmo3-7b`, `olmo3.1-32b` | 1, 2 |
+| extra | reasoning, large tier | `olmo3.1-32b-think` (32k answer budget, about 70% of papers fit), `gpt-oss-120b` (effort low), `qwen3.5-122b-a10b` (thinking off) | 2, 2, 4 |
+
+`sweep` serves each model in turn, codes, stops the server and goes on; a rerun resumes every tag where it stopped, and a tag refuses a different model, revision or request setting. Logs go to `/fd3/metascience_runs/logs/`, codings to `private/analysis/codings/open/<prefix>-<model>/`:
+
+```bash
+# in tmux; one sweep per free GPU (or GPU pair), each on its own port
+pixi run -e gpu sweep qwen3.5-4b,qwen3.5-9b,qwen3.5-27b,qwen3.6-27b --gpus 3 --port 8000 --tag-prefix s1 -- \
+    --handoff private/data/roadmap/handoff/inquiry --workers 8
+pixi run -e gpu sweep olmo3.1-32b --gpus 0,1 --port 8001 --tag-prefix s1 -- --handoff private/data/roadmap/handoff/inquiry --workers 8
+# one model by hand
+pixi run -e gpu serve-preset gemma4-31b --gpus 0 --port 8000
+eval "$(pixi run -e gpu python tools/serve_open.py env gemma4-31b --port 8000)"
+pixi run -e gpu python tools/code_papers_open.py run --handoff private/data/roadmap/handoff/inquiry $OPEN_LLM_FLAGS --tag s1-gemma4-31b --limit 10
+```
+
+The GPUs are shared (Repère's evaluation server, other users' jobs): check `nvidia-smi` and pick free ones. NCCL on this machine needs InfiniBand and peer-to-peer off; `serve_open.py` sets both.
+
+**Before the full texts arrive**, `--handoff private/data/roadmap/handoff/inquiry` codes from the g33 handoff prompts (577 of 581 papers, 377 of calc1; refused if the codebook changed since). `run.json` records `text_source: handoff`.
+
+**Commercial models.** Claude: `tools/code_papers.py` as in sections 3 and 4 (needs `ANTHROPIC_API_KEY`). OpenAI models go through the same open coder, text only, so they compare with the open models on equal inputs:
+
+```bash
+export OPEN_LLM_BASE_URL=https://api.openai.com/v1 OPEN_LLM_MODEL=<model id from /v1/models>
+export OPEN_LLM_TOKEN_PARAM=max_completion_tokens OPEN_LLM_TEMPERATURE=none OPEN_LLM_REASONING_EFFORT=high
+pixi run python tools/code_papers_open.py run --pdf-text --manifest <manifest> --tag <model>-calc1 --limit 3
+```
+
+`OPENAI_API_KEY` is used when `OPEN_LLM_API_KEY` is unset; the request settings go into `run.json`.
+
 ## Cost and time (measured on the format test, October 25, 2026)
 
 | Item | Assumption | Per paper | 1,000 papers |
@@ -163,6 +210,8 @@ Long Methods sections or supplements can double the input. Batches finish within
 
 | Date | Change |
 |:--|:--|
+| 2026-12-20 | Section 7a: open models aligned with Repère's size sweep (12 pinned builds, thinking off, 65,536 context), `sweep` runner, revision and thinking switch recorded in `run.json` |
+| 2026-12-19 | Section 7a: siletzia setup (`/fd1/paper_data` linker, `/fd3/hf_cache`, five open-model presets and `serve_open.py`, `--handoff` input, OpenAI request settings, Codex CLI) |
 | 2026-12-18 | Section 7, steps 5 and 6: pixi environments (`pixi.toml`, `pixi.lock`) replace pip and venv |
 | 2026-12-17 | Section 7: open models on a local GPU machine (rsync bundle from g39, `--pdf-text`, comparison with g38) |
 | 2026-10-25 | Measured cost from the format test replaces the estimate; the batch coder now puts the schema in the prompt (constrained decoding refused the schema as too large) |

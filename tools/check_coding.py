@@ -76,27 +76,35 @@ def check(node, schema, path, errs, version=None):
             check(item, schema['items'], f'{path}[{i}]', errs)
 
 
+def _dicts(x) -> list[dict]:
+    """The objects of a list (the rule checks below skip malformed items; the schema check above has reported them)."""
+    return [y for y in x if isinstance(y, dict)] if isinstance(x, list) else []
+
+
 def validate(c: dict, review: bool = False, texts: dict | None = None, checks: str = 'strict') -> list[str]:
     """Errors of a coding. With texts and checks 'strict', every failed disclosure quote check is an error; with checks
     'item' the quote checks are left to kept_disclosures() (a failing disclosure is dropped, the coding stays valid)."""
+    if not isinstance(c, dict):  # a reply that parses as JSON but is not one object
+        return [f'$: expected object, got {type(c).__name__}']
     errs: list[str] = []
     check(c, SCHEMA_REVIEW if review or 'review_addendum_version' in c else SCHEMA_ANY, '$', errs, c.get('codebook_version'))
-    for s in c.get('sequences', []):
-        for i, st in enumerate(s.get('steps', []), 1):
+    for s in _dicts(c.get('sequences')):
+        for i, st in enumerate(_dicts(s.get('steps')), 1):
             if st.get('n') != i:
                 errs.append(f'{s.get("kind")} step {i}: numbered {st.get("n")}')
             if not str(st.get('page', '')).strip():
                 errs.append(f'{s.get("kind")} step {i}: no page')
             if len(str(st.get('quote', '')).split()) > 25:
                 errs.append(f'{s.get("kind")} step {i}: quote over 25 words')
-    if not any(s.get('kind') == 'final_paper' for s in c.get('sequences', [])):
+    if not any(s.get('kind') == 'final_paper' for s in _dicts(c.get('sequences'))):
         errs.append('no final_paper sequence')
     if 'v_checks' in c:  # codebook 1.5.0, section 3a (NASEM 2019)
-        here = [v for v in c['v_checks'] if v.get('performed_here') is True]
-        has_v = any(st.get('node') == 'V' for s in c.get('sequences', []) if s.get('kind') == 'final_paper' for st in s.get('steps', []))
+        here = [v for v in _dicts(c['v_checks']) if v.get('performed_here') is True]
+        has_v = any(st.get('node') == 'V' for s in _dicts(c.get('sequences')) if s.get('kind') == 'final_paper'
+                    for st in _dicts(s.get('steps')))
         if has_v and not here:
             errs.append('V steps in the final paper but no check performed here in v_checks (codebook 3a)')
-        for i, v in enumerate(c['v_checks'], 1):
+        for i, v in enumerate(_dicts(c['v_checks']), 1):
             if len(str(v.get('quote', '')).split()) > 25:
                 errs.append(f'v_checks {i}: quote over 25 words')
             if not str(v.get('page', '')).strip():

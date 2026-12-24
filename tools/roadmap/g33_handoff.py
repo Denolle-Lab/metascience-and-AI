@@ -676,6 +676,12 @@ def freeze(args) -> None:
     print(f'wrote {rel(d)}/ ({size(d) / 1e6:.1f} MB) and {rel(PUBLIC)}')
 
 
+def _same(frozen: dict, rec: dict) -> bool:
+    """An open run's input for one paper equals the frozen one (user file for --handoff runs, else the paper text)."""
+    key = 'user_sha256' if rec.get('text_source') == 'handoff' else 'paper_text_sha256'
+    return frozen.get(key) == rec.get('xml_sha256')
+
+
 def verify(args) -> None:
     d = HANDOFF / args.task
     if not (d / 'handoff.json').is_file():
@@ -702,8 +708,10 @@ def verify(args) -> None:
         pr = run.get('papers', {})
         res['open_run'] = {'tag': args.open_tag, 'model': run.get('model'), 'system_same': run.get('system_sha256') == D['system_sha256'],
                            'papers': len(pr), 'not_in_frozen_set': len(set(pr) - set(rows)),
-                           'paper_text_same': sum(rows[k]['paper_text_sha256'] == v.get('xml_sha256') for k, v in pr.items() if k in rows),
-                           'paper_text_differs': sorted(k for k, v in pr.items() if k in rows and rows[k]['paper_text_sha256'] != v.get('xml_sha256')),
+                           # a run from the package itself (code_papers_open --handoff, text_source 'handoff') hashes the whole
+                           # user file; a run from the sources hashes the paper text
+                           'paper_text_same': sum(_same(rows[k], v) for k, v in pr.items() if k in rows),
+                           'paper_text_differs': sorted(k for k, v in pr.items() if k in rows and not _same(rows[k], v)),
                            'status': dict(Counter(v.get('status') for v in pr.values()))}
     print(json.dumps(res, indent=1))
     log(f'g33_handoff.py verify --task {args.task}' + (f' --open-tag {args.open_tag}' if args.open_tag else ''),

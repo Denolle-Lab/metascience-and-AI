@@ -19,7 +19,9 @@ Measures: same definitions as g11 (human agreement), so model-model, model-human
   entry_node, entry_state, outcome, decisive_mode   share of papers where the two codings match
   node_set_jaccard, mode_set_jaccard                Jaccard of the node / mode sets of the final-paper sequence
   node_seq_similarity, mode_seq_similarity          1 - edit distance / longer length, on the final-paper sequence
-Invalid codings (failing tools/check_coding.py validate) are listed and left out, never repaired.
+Invalid codings (failing tools/check_coding.py validate) are listed and left out, never repaired. Sensitivity only:
+--tolerate-long-quotes counts a coding as valid when its sole problems are quotes over 25 words (the coding itself is
+used unchanged); the choice is recorded in the output's params.
 Run   : python tools/roadmap/g38_model_agreement.py --name calc1 \\
             claude=private/analysis/codings/api/calc1 gemma=private/analysis/codings/open/gemma-calc1 \\
             olmo=private/analysis/codings/open/olmo-calc1 --floor p1=private/analysis/codings/api/fmt-P1 p2=private/analysis/codings/api/fmt-P2
@@ -57,6 +59,9 @@ def coder_arg(s: str) -> tuple[str, Path]:
     return k, p
 
 
+TOLERATE_LONG_QUOTES = False  # set from --tolerate-long-quotes (sensitivity analysis)
+
+
 def load(label: str, folder: Path) -> tuple[dict, dict]:
     """Valid codings by paper key, and a record of what was read. Human files are <key>.<ID>.coding.json."""
     files = [f for f in sorted(folder.glob('*.json')) if f.name != 'run.json' and not f.name.endswith('.ratings.json')]
@@ -65,6 +70,8 @@ def load(label: str, folder: Path) -> tuple[dict, dict]:
         try:
             c = json.loads(f.read_text())
             errs = validate(c)
+            if TOLERATE_LONG_QUOTES:
+                errs = [e for e in errs if 'over 25 words' not in e]
         except Exception as e:  # noqa: BLE001
             errs = [str(e).splitlines()[0]]
         if errs:
@@ -97,7 +104,11 @@ def main() -> None:
     ap.add_argument('coders', nargs='+', type=coder_arg, help='LABEL=DIR, reference first')
     ap.add_argument('--name', required=True, help='output name: derived/model_agreement/<name>.json')
     ap.add_argument('--floor', nargs=2, type=coder_arg, metavar='LABEL=DIR', help='two runs of one model: noise floor')
+    ap.add_argument('--tolerate-long-quotes', action='store_true',
+                    help='sensitivity: a coding whose only problems are quotes over 25 words counts as valid')
     a = ap.parse_args()
+    global TOLERATE_LONG_QUOTES
+    TOLERATE_LONG_QUOTES = a.tolerate_long_quotes
     if len(a.coders) < 2:
         ap.error('need at least two coders')
 
@@ -139,7 +150,7 @@ def main() -> None:
     out['per_paper'] = per_paper
 
     dest = DERIVED / 'model_agreement' / f'{a.name}.json'
-    write_json(dest, out, inputs + ['agents/coder/coding.schema.json'])
+    write_json(dest, out, inputs + ['agents/coder/coding.schema.json'], {'tolerate_long_quotes': TOLERATE_LONG_QUOTES})
     log('g38_model_agreement.py', f'model agreement {a.name}', len(common_keys),
         f"reference {ref}; coders {', '.join(labels[1:])}; {len(common_keys)} papers coded by all")
 

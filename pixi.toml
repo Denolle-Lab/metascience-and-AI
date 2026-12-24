@@ -8,6 +8,10 @@
 #   pixi run -e gpu serve        start vLLM on $OPEN_LLM_MODEL (port 8000)
 #   pixi run -e gpu code-smoke   3 papers of calc1, tag smoke
 #   pixi run compare-smoke       g38 on the smoke tag against the Claude calc1 codings
+#   pixi run link-papers         link full texts from /fd1/paper_data (or $PAPER_DATA) into private/, with checksums
+#   pixi run -e gpu models       open-model presets (tools/open_models.json) and whether their weights are on disk
+#   pixi run -e gpu serve-preset gemma4-31b --gpus 0 --port 8000
+#   pixi run -e gpu sweep sweep --gpus 3 --tag-prefix s1 -- --handoff private/data/roadmap/handoff/inquiry --workers 8
 
 [workspace]
 name = "metascience-and-AI"
@@ -43,8 +47,13 @@ export-test = """
 python tools/code_papers_open.py export --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --out /tmp/x-calc1 &&
 python tools/code_papers_open.py export --pdf-text --manifest private/data/roadmap/derived/r2calc/manifest.jsonl --out /tmp/x-r2calc
 """
+"link-papers" = "python tools/roadmap/link_paper_data.py --verify"
 compare-smoke = "python tools/roadmap/g38_model_agreement.py --name smoke claude=private/analysis/codings/api/calc1 smoke=private/analysis/codings/open/smoke"
 
 [feature.gpu.tasks]
+models = "python tools/serve_open.py list"
+serve-preset = "python tools/serve_open.py serve"
+download-models = "python tools/serve_open.py download"
+sweep = "python tools/serve_open.py sweep"
 serve = "vllm serve $OPEN_LLM_MODEL --max-model-len 131072"
 code-smoke = "python tools/code_papers_open.py run --pdf-text --manifest private/data/roadmap/derived/calc1/manifest.jsonl --tag smoke --limit 3"

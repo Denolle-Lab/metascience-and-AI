@@ -1,0 +1,36 @@
+{
+ "_about": "Open-weight models for coding papers with tools/code_papers_open.py on siletzia (4 x A100 80GB, bf16; gpt-oss MXFP4), served by tools/serve_open.py. Same names, pinned revisions and thinking settings as Repère (~/repere/config/models/open_models.yaml), so the metascience size sweep and the Repère sweep use identical model builds. Weights in /fd3/hf_cache, served offline at the pinned revision. Differences from Repère, by design: context 65,536 tokens (fits 98% of the 581 handoff papers with an 8,192-token answer; Repère's 32,768 fits 48%), no tool parser (the coder asks for one JSON object), and the OLMo tool-calling template is not needed. Fields: group (sweep: thinking off, compared across sizes; extra: reasoning models and the large tier), gpus (tensor parallel), gpu_util, max_model_len, max_tokens (answer budget), max_chars (longest paper prompt sent: (max_model_len - max_tokens) x 3.5 characters per token - 29,568 system characters), chat_template_kwargs (sent with every request), reasoning_effort (sent with every request). Checked December 20, 2026.",
+ "hf_home": "/fd3/hf_cache",
+ "defaults": {"gpus": 1, "gpu_util": 0.92, "max_model_len": 65536, "max_tokens": 8192, "max_chars": 170000},
+ "models": {
+  "qwen3.5-4b":  {"repo": "Qwen/Qwen3.5-4B",  "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a", "family": "qwen", "size_b": 4,  "group": "sweep",
+                  "reasoning_parser": "qwen3", "chat_template_kwargs": {"enable_thinking": false}},
+  "qwen3.5-9b":  {"repo": "Qwen/Qwen3.5-9B",  "revision": "c202236235762e1c871ad0ccb60c8ee5ba337b9a", "family": "qwen", "size_b": 9,  "group": "sweep",
+                  "reasoning_parser": "qwen3", "chat_template_kwargs": {"enable_thinking": false}},
+  "qwen3.5-27b": {"repo": "Qwen/Qwen3.5-27B", "revision": "81a287ca484a5e71148f5beb7f367bb5286d70f9", "family": "qwen", "size_b": 27, "group": "sweep",
+                  "reasoning_parser": "qwen3", "chat_template_kwargs": {"enable_thinking": false}},
+  "qwen3.6-27b": {"repo": "Qwen/Qwen3.6-27B", "revision": "1cda14dd71a3f47115850eb790f416f165da1cb5", "family": "qwen", "size_b": 27, "group": "sweep",
+                  "reasoning_parser": "qwen3", "chat_template_kwargs": {"enable_thinking": false}},
+  "gemma4-e4b":  {"repo": "google/gemma-4-E4B-it", "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c", "family": "gemma", "size_b": 4, "group": "sweep",
+                  "reasoning_parser": "gemma4", "chat_template_kwargs": {"enable_thinking": false},
+                  "note": "about 4B effective, 8B total parameters"},
+  "gemma4-12b":  {"repo": "google/gemma-4-12B-it", "revision": "43c9d014b231474fa7212dbb48a762566c2b255d", "family": "gemma", "size_b": 12, "group": "sweep",
+                  "reasoning_parser": "gemma4", "chat_template_kwargs": {"enable_thinking": false}},
+  "gemma4-31b":  {"repo": "google/gemma-4-31B-it", "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475", "family": "gemma", "size_b": 31, "group": "sweep",
+                  "reasoning_parser": "gemma4", "chat_template_kwargs": {"enable_thinking": false}},
+  "olmo3-7b":    {"repo": "allenai/Olmo-3-7B-Instruct", "revision": "6e5971d9eba42665f5bd5a0fcf047f299ce1dccc", "family": "olmo", "size_b": 7, "group": "sweep",
+                  "note": "no thinking mode; native context 65,536"},
+  "olmo3.1-32b": {"repo": "allenai/Olmo-3.1-32B-Instruct", "revision": "ac0587e4a7744a551c059d8cd17ba220bc940dae", "family": "olmo", "size_b": 32, "group": "sweep",
+                  "gpus": 2, "note": "no thinking mode; 64.5 GB of weights leave one GPU about 24k tokens of cache (Repère), so two GPUs for 65,536"},
+
+  "olmo3.1-32b-think": {"repo": "allenai/Olmo-3.1-32B-Think", "revision": "97ade57a9cc55ed48bcd76be4b7a3b6fee61b80d", "family": "olmo", "size_b": 32, "group": "extra",
+                  "gpus": 2, "reasoning_parser": "olmo3", "max_tokens": 32000, "max_chars": 85000,
+                  "note": "always reasons; a 32,000-token budget inside 65,536 leaves room for about 70% of the papers"},
+  "gpt-oss-120b": {"repo": "openai/gpt-oss-120b", "revision": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a", "family": "gpt-oss", "size_b": 117, "group": "extra",
+                  "gpus": 2, "reasoning_parser": "openai_gptoss", "reasoning_effort": "low", "max_tokens": 16000, "max_chars": 140000,
+                  "note": "MXFP4; always reasons (effort low is its least)"},
+  "qwen3.5-122b-a10b": {"repo": "Qwen/Qwen3.5-122B-A10B", "revision": "dc4d348443bc740c68e2d77492492c11606384d5", "family": "qwen", "size_b": 122, "group": "extra",
+                  "gpus": 4, "reasoning_parser": "qwen3", "chat_template_kwargs": {"enable_thinking": false},
+                  "note": "the Qwen family's top size, thinking off like the sweep; takes all four GPUs"}
+ }
+}
