@@ -144,8 +144,9 @@ def main() -> None:
         (la, fa), (lb, fb) = a.floor
         da, ia = load(la, fa); db, ib = load(lb, fb)
         shared = sorted(set(da) & set(db))
-        out['floor'] = {'coders': [ia, ib], **means([agree(da[k], db[k]) for k in shared]),
-                        'alpha': alphas([da, db], shared) if shared else None}
+        frows = {k: agree(da[k], db[k]) for k in shared}
+        out['floor'] = {'coders': [ia, ib], **means(list(frows.values())),
+                        'alpha': alphas([da, db], shared) if shared else None, 'per_paper': frows}
         inputs += [rel(fa), rel(fb)]
     out['per_paper'] = per_paper
 
