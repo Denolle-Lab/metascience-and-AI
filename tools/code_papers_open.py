@@ -256,6 +256,31 @@ def cmd_run(args) -> None:
     cmd_status(args)
 
 
+def cmd_revalidate(args) -> None:
+    """Re-check, with the current validator, papers recorded as 'failed' whose reply was saved (write_coding writes
+    <key>.json before validating, so a validator exception left the reply on disk). No request is sent: the paper keeps
+    its one draw. The record keeps the earlier status and says why it changed."""
+    import check_coding as cc
+    out = OPEN / args.tag
+    logf = out / 'run.json'
+    log = json.loads(logf.read_text())
+    n = 0
+    for k, p in log['papers'].items():
+        f = out / f'{k}.json'
+        if p.get('status') != 'failed' or not f.is_file():
+            continue
+        errs = cc.validate(json.loads(f.read_text()))
+        p['reclassified'] = {'from': 'failed', 'why_before': p.get('why'), 'date': time.strftime('%Y-%m-%d %H:%M'),
+                             'reason': 'reply saved before a validator exception; re-validated without a new request'}
+        p['status'] = 'invalid' if errs else 'ok'
+        p['why'] = (f'{len(errs)} validation problems: ' + '; '.join(errs[:3]))[:300] if errs else 'ok'
+        n += 1
+        print(k, p['status'], p['why'][:100])
+    logf.write_text(json.dumps(log, indent=1))
+    print(f'{n} failed papers re-validated in {args.tag}')
+    cmd_status(args)
+
+
 def cmd_status(args) -> None:
     logf = OPEN / args.tag / 'run.json'
     if not logf.is_file():
@@ -268,7 +293,7 @@ def cmd_status(args) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for name in ('export', 'run', 'status'):
+    for name in ('export', 'run', 'status', 'revalidate'):
         s = sub.add_parser(name)
         s.add_argument('--manifest'); s.add_argument('--keys')
         s.add_argument('--review-dir', help='attach <dir>/<key>/discussion.txt and the author-responses document; code a review '
@@ -287,7 +312,7 @@ def main() -> None:
     sub.choices['run'].add_argument('--timeout', type=int, default=1800)
     a = ap.parse_args()
     cp.REVIEW_DIR = a.review_dir
-    {'export': cmd_export, 'run': cmd_run, 'status': cmd_status}[a.cmd](a)
+    {'export': cmd_export, 'run': cmd_run, 'status': cmd_status, 'revalidate': cmd_revalidate}[a.cmd](a)
 
 
 if __name__ == '__main__':

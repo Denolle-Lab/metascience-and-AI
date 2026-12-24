@@ -65,7 +65,7 @@ TOLERATE_LONG_QUOTES = False  # set from --tolerate-long-quotes (sensitivity ana
 def load(label: str, folder: Path) -> tuple[dict, dict]:
     """Valid codings by paper key, and a record of what was read. Human files are <key>.<ID>.coding.json."""
     files = [f for f in sorted(folder.glob('*.json')) if f.name != 'run.json' and not f.name.endswith('.ratings.json')]
-    ok, bad = {}, []
+    ok, bad, mismatch = {}, [], []
     for f in files:
         try:
             c = json.loads(f.read_text())
@@ -77,8 +77,13 @@ def load(label: str, folder: Path) -> tuple[dict, dict]:
         if errs:
             bad.append({'file': f.name, 'error': str(errs[0])[:200], 'n_errors': len(errs)})
         else:
-            ok[c.get('key') or f.name.split('.')[0]] = c
-    return ok, {'label': label, 'folder': rel(folder), 'files': len(files), 'valid': len(ok), 'invalid': bad}
+            # the paper is the one the file is named after: a model can misspell the key it writes inside the coding
+            k = f.name.split('.')[0]
+            if c.get('key') != k:
+                mismatch.append({'file': f.name, 'key_written': c.get('key')})
+            ok[k] = c
+    return ok, {'label': label, 'folder': rel(folder), 'files': len(files), 'valid': len(ok), 'invalid': bad,
+                'key_written_differs': mismatch}
 
 
 def means(rows: list[dict]) -> dict:

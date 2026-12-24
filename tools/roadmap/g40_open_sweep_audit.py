@@ -60,12 +60,21 @@ def served_args(log_dir: Path, model: str) -> list[dict]:
     """vLLM's 'non-default args' of every serve log of this model."""
     out = []
     for f in sorted(log_dir.glob(f'serve_{model}_*.log')):
+        rec = None
         for line in f.open(errors='replace'):
-            if 'non-default args:' in line:
+            if rec is None and 'non-default args:' in line:
                 d = ast.literal_eval(line.split('non-default args:', 1)[1].strip())
-                out.append({'log': f.name, **{k: d.get(k) for k in ('model', 'revision', 'max_model_len', 'reasoning_parser',
-                                                                   'tensor_parallel_size', 'gpu_memory_utilization')}})
+                rec = {'log': f.name, **{k: d.get(k) for k in ('model', 'revision', 'max_model_len', 'reasoning_parser',
+                                                              'tensor_parallel_size', 'gpu_memory_utilization')}}
+            elif rec is not None and 'Maximum concurrency for' in line:
+                # vLLM: how many full-length requests the KV cache holds at once (requests beyond it queue)
+                m = re.search(r'GPU KV cache size: ([\d,]+) tokens', line) or None
+                rec['max_concurrency_full_length'] = float(re.search(r'([\d.]+)x', line).group(1))
+                if m:
+                    rec['kv_cache_tokens'] = int(m.group(1).replace(',', ''))
                 break
+        if rec:
+            out.append(rec)
     return out
 
 
@@ -107,6 +116,8 @@ def audit(tag: str, model: str, frozen: dict, log_dir: Path) -> dict:
             'served': srv,
             'served_revision_matches': bool(srv) and all(s['revision'] == pre['revision'] for s in srv),
             'served_context': sorted({s['max_model_len'] for s in srv}),
+            'max_concurrency_full_length': min((s['max_concurrency_full_length'] for s in srv if 'max_concurrency_full_length' in s), default=None),
+            'reclassified_from_failed': sum(1 for p in papers.values() if p.get('reclassified')),
             'request_options': opts,
             'answer_budget': (run.get('input_limits') or {}).get('max_tokens'),
             'system_prompt_frozen': run.get('system_sha256') == frozen['system_sha256'],
